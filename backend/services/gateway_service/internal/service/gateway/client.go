@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
@@ -25,7 +26,7 @@ type TypingData struct {
 	ChannelID string `json:"channel_id"`
 }
 
-func NewClient(userID string, conn *websocket.Conn,	hub *Hub, nats *nats.Conn, presence *presence.PresenceGRPCClient) *Client {
+func NewClient(userID string, conn *websocket.Conn, hub *Hub, nats *nats.Conn, presence *presence.PresenceGRPCClient) *Client {
 	return &Client{
 		UserID:         userID,
 		Conn:           conn,
@@ -38,19 +39,21 @@ func NewClient(userID string, conn *websocket.Conn,	hub *Hub, nats *nats.Conn, p
 
 func (c *Client) ReadPump() {
 	defer func() {
-		c.hub.Unregister(c.UserID)
+		defer c.Conn.Close()
+		if !c.hub.Unregister(c.UserID, c) {
+			return
+		}
 
 		err := c.presenceClient.SetStatus(
 			context.Background(),
 			c.UserID,
 			presencev1.UserStatus_USER_STATUS_OFFLINE,
 		)
-		
+
 		if err != nil {
 			fmt.Printf("failed to set offline status: %v\n", err)
 		}
 
-		c.Conn.Close()
 	}()
 
 	for {
@@ -75,7 +78,11 @@ func (c *Client) ReadPump() {
 }
 
 func (c *Client) WritePump() {
+	defer c.Conn.Close()
 	for msg := range c.Send {
-		c.Conn.WriteMessage(websocket.TextMessage, msg)
+		_ = c.Conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if err := c.Conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+			return
+		}
 	}
 }

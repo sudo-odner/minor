@@ -67,14 +67,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// 7. Запуск Воркера в отдельной горутине
-	go func() {
-		if err := notificationConsumer.StartChatConsumer(ctx); err != nil {
-			log.Error("chat consumer error", zap.Error(err))
-		}
-	}()
-
-	// Поток 2: Auth (регистрация и логин)
 	go func() {
 		if err := notificationConsumer.StartAuthConsumer(ctx); err != nil {
 			log.Error("auth consumer error", zap.Error(err))
@@ -167,4 +159,3 @@ func initStreams(ctx context.Context, js jetstream.JetStream, logger *zap.Logger
 		logger.Info("stream initialized", zap.String("stream", cfg.Name))
 	}
 }
-

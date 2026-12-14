@@ -19,7 +19,7 @@ func TestHub_RegisterAndUnregister(t *testing.T) {
 	hub.Register(userID, client)
 
 	// Test Unregister
-	hub.Unregister(userID)
+	hub.Unregister(userID, client)
 }
 
 func TestHub_Broadcast(t *testing.T) {

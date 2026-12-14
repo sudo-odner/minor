@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"mime"
+	"net/mail"
 	"net/smtp"
 	"os"
+	"strings"
 )
 
 type SMTPProvider struct {
@@ -32,17 +35,27 @@ func (s *SMTPProvider) Send(ctx context.Context, toEmail string, title, body str
 		return fmt.Errorf("SMTP host or recipient email is empty")
 	}
 
-	header := fmt.Sprintf("From: %s\r\n", s.from) +
-		fmt.Sprintf("To: %s\r\n", toEmail) +
-		fmt.Sprintf("Subject: %s\r\n", title) +
+	from, err := mail.ParseAddress(s.from)
+	if err != nil {
+		return fmt.Errorf("invalid SMTP sender: %w", err)
+	}
+	recipient, err := mail.ParseAddress(toEmail)
+	if err != nil || strings.ContainsAny(toEmail, "\r\n") {
+		return fmt.Errorf("invalid SMTP recipient")
+	}
+	header := fmt.Sprintf("From: %s\r\n", from.String()) +
+		fmt.Sprintf("To: %s\r\n", recipient.String()) +
+		fmt.Sprintf("Subject: %s\r\n", mime.QEncoding.Encode("UTF-8", title)) +
 		"MIME-version: 1.0;\r\n" +
 		"Content-Type: text/plain; charset=\"UTF-8\";\r\n\r\n"
 
 	msg := []byte(header + body)
 	addr := fmt.Sprintf("%s:%s", s.host, s.port)
-	auth := smtp.PlainAuth("", s.user, s.pass, s.host)
-
-	err := smtp.SendMail(addr, auth, s.user, []string{toEmail}, msg)
+	var auth smtp.Auth
+	if s.user != "" {
+		auth = smtp.PlainAuth("", s.user, s.pass, s.host)
+	}
+	err = smtp.SendMail(addr, auth, from.Address, []string{recipient.Address}, msg)
 	if err != nil {
 		return err
 	}

@@ -103,6 +103,9 @@ func (mh *MessageHandler) SendMessage() http.HandlerFunc {
 
 		msg, err := mh.messageService.SaveMessage(r.Context(), userID, channelID, req.Content, replyToUUID)
 		if err != nil {
+			if renderChannelError(w, r, err) {
+				return
+			}
 			// TODO: Обработка ошибок
 			log.Debug("invalid save message", zap.Error(err))
 			handler.RenderError(w, r, http.StatusInternalServerError, handler.CodeInternalServerError, "internal error")
@@ -185,9 +188,12 @@ func (mh *MessageHandler) GetMessages() http.HandlerFunc {
 
 		msgs, err := mh.messageService.GetMessages(r.Context(), userID, channelID, limit, beforeID)
 		if err != nil {
+			if renderChannelError(w, r, err) {
+				return
+			}
 			// TODO: Обратотка ошибок сервера
 			if errors.Is(err, models.ErrMessageNotFound) {
-				errInfo := fmt.Sprintf("message before '%s' not found", beforeID.String())
+				errInfo := "cursor message not found"
 				log.Debug(errInfo, zap.Error(err))
 				handler.RenderError(w, r, http.StatusNotFound, handler.CodeNotFound, errInfo)
 				return
@@ -252,6 +258,9 @@ func (mh *MessageHandler) GetMessage() http.HandlerFunc {
 
 		msg, err := mh.messageService.GetMessage(r.Context(), userID, channelID, messageID)
 		if err != nil {
+			if renderChannelError(w, r, err) {
+				return
+			}
 			// TODO: Обратотка ошибок сервера
 			if errors.Is(err, models.ErrMessageNotFound) {
 				errInfo := fmt.Sprintf("message with '%s' not found", messageID.String())
@@ -312,6 +321,9 @@ func (mh *MessageHandler) DeleteMessage() http.HandlerFunc {
 
 		// TODO: change to 'ok, err :='
 		if err := mh.messageService.DeleteMessage(r.Context(), userID, channelID, messageID); err != nil {
+			if renderChannelError(w, r, err) {
+				return
+			}
 			// TODO: Обратотка ошибок сервера
 			if errors.Is(err, models.ErrMessageNotFound) {
 				errInfo := fmt.Sprintf("message with '%s' not found", messageID.String())
@@ -333,3 +345,15 @@ func (mh *MessageHandler) DeleteMessage() http.HandlerFunc {
 // 	return func(w http.ResponseWriter, r *http.Request) {
 // 	}
 // }
+
+func renderChannelError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case errors.Is(err, models.ErrPermissionDenied):
+		handler.RenderError(w, r, http.StatusForbidden, "FORBIDDEN", "channel access denied")
+	case errors.Is(err, models.ErrChannelNotFound):
+		handler.RenderError(w, r, http.StatusNotFound, handler.CodeNotFound, "channel not found")
+	default:
+		return false
+	}
+	return true
+}
