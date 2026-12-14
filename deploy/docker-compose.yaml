@@ -460,11 +460,6 @@ services:
             - NATS_URL=nats://nats:4222
             - PRESENCE_GRPC_ADDR=presence_service:50051
             - USER_GRPC_ADDR=user_service:50051
-            - SMTP_HOST=smtp.gmail.com
-            - SMTP_PORT=587
-            - SMTP_USER=stepan41kr@gmail.com
-            - SMTP_PASS=emru zcld ikfi byvp
-            - SMTP_FROM=Minor Messenger <stepan41kr@gmail.com>
         networks:
             - minor-network
         labels:

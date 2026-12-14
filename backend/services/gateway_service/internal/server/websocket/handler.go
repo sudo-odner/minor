@@ -57,8 +57,6 @@ func (h *GatewayHandler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Info("got token", zap.String("token", token))
-
 	authResp, err := h.authClient.VerifyToken(r.Context(), token)
 
 	if err != nil || !authResp.IsValid {
