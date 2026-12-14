@@ -10,7 +10,7 @@ RUN go mod download
 COPY . .
 
 # Собираем бинарный файл мигратора
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o migrator cmd/migrator/main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -o migrator cmd/migrator/main.go
 
 # Финальный этап
 FROM alpine:latest
