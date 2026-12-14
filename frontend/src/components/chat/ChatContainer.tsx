@@ -1,5 +1,6 @@
+import { Download, MessageCircle } from "lucide-react";
 import React, { useEffect, useState, useRef } from 'react';
-import { getMessages, Message, sendMessage } from '../../api/messages';
+import { getMessages, Message, sendMessage, downloadAttachment, uploadAttachment } from '../../api/messages';
 import { useSocket } from '../../context/SocketContext';
 import { useAuth } from '../../context/AuthContext';
 import MessageInput from './MessageInput';
@@ -8,9 +9,10 @@ import { api } from '../../api/axios';
 interface ChatContainerProps {
   channelId: string;
   channelName: string;
+  direct?: boolean;
 }
 
-const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName }) => {
+const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName, direct = false }) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [userCache, setUserCache] = useState<Record<string, { username: string; avatarUrl?: string }>>({});
   const { socket } = useSocket();
@@ -22,7 +24,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
   useEffect(() => {
     const loadHistory = async () => {
       try {
-        const history = await getMessages(channelId);
+        const history = await getMessages(channelId, undefined, direct);
         // Cassandra отдает от новых к старым, для UI инвертируем
         setMessages([...history].reverse());
       } catch (err) {
@@ -30,7 +32,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
       }
     };
     loadHistory();
-  }, [channelId]);
+  }, [channelId, direct]);
 
   // 2. Авто-скролл вниз при новых сообщениях
   useEffect(() => {
@@ -89,7 +91,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
         // В нашем протоколе события приходят с op: 1
         if (payload.op === 1 && payload.t === 'MESSAGE_CREATE') {
           const newMsg = payload.d;
-          if (newMsg.channel_id === channelId) {
+          if (direct ? newMsg.direct_users?.includes(channelId) && newMsg.direct_users?.includes(user?.id) : newMsg.channel_id === channelId) {
             setMessages((prev) => {
               // Предотвращаем дубликаты
               if (prev.some(m => m.message_id === newMsg.message_id)) return prev;
@@ -104,23 +106,20 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
 
     socket.addEventListener('message', handleMessage);
     return () => socket.removeEventListener('message', handleMessage);
-  }, [socket, channelId]);
+  }, [socket, channelId, direct, user?.id]);
 
-  const handleSend = async (content: string) => {
-    try {
-      const message = await sendMessage(channelId, content);
-      setMessages((current) => current.some((item) => item.message_id === message.message_id)
-        ? current : [...current, message]);
-    } catch (err) {
-      alert("Ошибка отправки");
-    }
+  const handleSend = async (content: string, file?: File) => {
+    const attachment = file ? await uploadAttachment(channelId, file) : undefined;
+    const message = await sendMessage(channelId, content, attachment?.id, direct);
+    setMessages((current) => current.some((item) => item.message_id === message.message_id)
+      ? current : [...current, message]);
   };
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex min-h-0 flex-1 flex-col bg-white">
       {/* Шапка канала */}
       <div className="h-12 flex items-center px-4 shadow-sm border-b border-brand-blue-light shrink-0 bg-white">
-        <span className="text-brand-blue text-2xl mr-2 opacity-50 font-light">#</span>
+        {direct ? <MessageCircle size={20} className="mr-2 text-brand-blue" /> : <span className="text-brand-blue text-2xl mr-2 opacity-50 font-light">#</span>}
         <span className="font-bold text-gray-800">{channelName}</span>
       </div>
 
@@ -150,6 +149,11 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
                   </span>
                 </div>
                 <p className="text-gray-600 whitespace-pre-wrap text-sm leading-relaxed">{msg.content}</p>
+                {msg.attachment && <button type="button" className="mt-2 inline-flex max-w-full items-center gap-2 rounded-lg border border-brand-blue-light bg-brand-blue-light/40 px-3 py-2 text-left text-sm text-brand-blue"
+                  onClick={() => { if (msg.attachment) void downloadAttachment(msg.attachment).catch(() => alert("Не удалось скачать вложение.")); }}>
+                  <Download size={16} className="shrink-0" /><span className="break-all">{msg.attachment.name}</span>
+                  <span className="shrink-0 text-xs text-gray-500">{Math.ceil(msg.attachment.size / 1024)} КиБ</span>
+                </button>}
               </div>
             </div>
           );
@@ -158,7 +162,7 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
       </div>
 
       {/* Поле ввода */}
-      <MessageInput onSend={handleSend} placeholder={`Написать в #${channelName}`} />
+      <MessageInput key={channelId} onSend={handleSend} allowFiles={!direct} placeholder={direct ? `Сообщение для ${channelName}` : `Написать в #${channelName}`} />
     </div>
   );
 };

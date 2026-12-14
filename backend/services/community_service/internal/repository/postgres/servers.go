@@ -43,7 +43,7 @@ func (repo *Repository) CreateServerWithDefaultSetup(
 		INSERT INTO roles (id, server_id, name, permissions, position, created_at)
 		VALUES ($1, $1, $2, $3, $4, CURRENT_TIMESTAMP);
 	`
-	_, err = tx.Exec(ctx, queryRole, serverID, "@everyone", uint64(authz.PermViewChannel|authz.PermSendMessages|authz.PermVoiceConnect|authz.PermVoiceSpeak), 0)
+	_, err = tx.Exec(ctx, queryRole, serverID, "@everyone", uint64(authz.PermViewChannel|authz.PermSendMessages|authz.PermAttachFiles|authz.PermVoiceConnect|authz.PermVoiceSpeak), 0)
 	if err != nil {
 		return nil, fmt.Errorf("%s: insert default role failed: %w", op, err)
 	}

@@ -225,3 +225,23 @@ func (s *FriendService) RemoveFriend(ctx context.Context, actorID, targetID uuid
 
 	return nil
 }
+
+func (s *FriendService) CanMessage(ctx context.Context, userID, peerID uuid.UUID) (bool, error) {
+	for _, pair := range [][2]uuid.UUID{{userID, peerID}, {peerID, userID}} {
+		friends, err := s.repo.FriendList(ctx, pair[0])
+		if err != nil {
+			return false, err
+		}
+		found := false
+		for _, friend := range friends {
+			if friend.TargetID == pair[1] {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false, nil
+		}
+	}
+	return true, nil
+}

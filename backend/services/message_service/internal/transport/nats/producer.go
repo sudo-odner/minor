@@ -29,13 +29,21 @@ func NewProducer(nc *nats.Conn, js jetstream.JetStream) *Producer {
 func (p *Producer) PublishMessageCreated(ctx context.Context, msg *models.Message) error {
 	const op = "broker.nuts.PublishMessageCreated"
 
-	event := eventsMessage.MessageCreatedEvent{
+	event := struct {
+		eventsMessage.MessageCreatedEvent
+		Attachment  *models.Attachment `json:"attachment,omitempty"`
+		DirectUsers []string           `json:"direct_users,omitempty"`
+	}{MessageCreatedEvent: eventsMessage.MessageCreatedEvent{
 		MessageID: msg.MessageID,
 		ChannelID: msg.ChannelID,
 		UserID:    msg.UserID,
 		Content:   msg.Content,
 		ReplyTo:   msg.ReplyTo,
 		CreatedAt: msg.CreatedAt,
+	}, Attachment: msg.Attachment}
+
+	if direct, ok := models.DirectConversationFromContext(ctx); ok {
+		event.DirectUsers = direct.Participants[:]
 	}
 
 	data, err := json.Marshal(event)

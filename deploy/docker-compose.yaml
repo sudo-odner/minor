@@ -334,6 +334,8 @@ services:
         environment:
             - ENV=local
             - HTTP_SERVER_ADDRESS=:8083
+            - USER_SERVICE_URL=http://user-service:8084
+            - UPLOAD_SERVICE_URL=http://upload_service:8088
             - CASSANDRA_HOST=cassandra-db
             - CASSANDRA_KEYSPACE=${CASSANDRA_KEYSPACE:-chat}
             - REDIS_URL=redis://redis-cache:6379
@@ -488,6 +490,8 @@ services:
 
     upload_service:
         build: ../backend/services/upload_service
+        environment:
+            COMMUNITY_URL: http://community-service:8082
         volumes:
             - upload-data:/uploads
         networks:

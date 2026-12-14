@@ -81,6 +81,7 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 		Member:      *memberHandler,
 		Role:        *roleHandler,
 		VoiceAccess: permService.VoiceAccess,
+		FileAccess:  permService.FetchPermissions,
 	})
 	httpServer := httpServ.New(&cfg.ServerHTTP, log, router)
 

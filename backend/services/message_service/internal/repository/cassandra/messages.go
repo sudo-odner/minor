@@ -2,6 +2,7 @@ package cassandra
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -15,7 +16,7 @@ import (
 
 // SaveMessage creates and persists a new message in Cassandra for the specified channel and user.
 // The replyTo parameter is optional; pass nil if the message is not a reply (not zero value uuid).
-func (r *Repository) SaveMessage(ctx context.Context, userID, channelID uuid.UUID, content string, replyTo *uuid.UUID) (*models.Message, error) {
+func (r *Repository) SaveMessage(ctx context.Context, userID, channelID uuid.UUID, content string, replyTo *uuid.UUID, attachment *models.Attachment) (*models.Message, error) {
 	const op = "repository.cassandra.SaveMessage"
 
 	now := time.Now().UTC()
@@ -24,9 +25,18 @@ func (r *Repository) SaveMessage(ctx context.Context, userID, channelID uuid.UUI
 		return nil, fmt.Errorf("%s: failed generate uuid message: %w", op, err)
 	}
 
+	var attachmentJSON *string
+	if attachment != nil {
+		data, err := json.Marshal(attachment)
+		if err != nil {
+			return nil, err
+		}
+		value := string(data)
+		attachmentJSON = &value
+	}
 	query := `
-	INSERT INTO messages (channel_id, message_id, user_id, content, reply_to, created_at) 
-	VALUES (?, ?, ?, ?, ?, ?);`
+	INSERT INTO messages (channel_id, message_id, user_id, content, reply_to, created_at, attachment)
+	VALUES (?, ?, ?, ?, ?, ?, ?);`
 	err = r.session.Query(
 		query,
 		gocql.UUID(channelID),
@@ -35,18 +45,20 @@ func (r *Repository) SaveMessage(ctx context.Context, userID, channelID uuid.UUI
 		content,
 		(*gocql.UUID)(replyTo),
 		now,
+		attachmentJSON,
 	).WithContext(ctx).Exec()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
 
 	return &models.Message{
-		ChannelID: channelID,
-		MessageID: messageID,
-		UserID:    userID,
-		Content:   content,
-		ReplyTo:   replyTo,
-		CreatedAt: now,
+		ChannelID:  channelID,
+		MessageID:  messageID,
+		UserID:     userID,
+		Content:    content,
+		Attachment: attachment,
+		ReplyTo:    replyTo,
+		CreatedAt:  now,
 	}, nil
 }
 
@@ -60,16 +72,16 @@ func (r *Repository) GetMessages(ctx context.Context, channelID uuid.UUID, limit
 
 	if beforeID == nil {
 		query = `
-		SELECT channel_id, message_id, user_id, content, reply_to, created_at 
-		FROM messages 
-		WHERE channel_id = ? 
+		SELECT channel_id, message_id, user_id, content, reply_to, created_at, attachment
+		FROM messages
+		WHERE channel_id = ?
 		LIMIT ?;`
 		args = []any{gocql.UUID(channelID), limit}
 	} else {
 		query = `
-		SELECT channel_id, message_id, user_id, content, reply_to, created_at 
-		FROM messages 
-		WHERE channel_id = ? AND message_id < ? 
+		SELECT channel_id, message_id, user_id, content, reply_to, created_at, attachment
+		FROM messages
+		WHERE channel_id = ? AND message_id < ?
 		LIMIT ?;`
 		args = []any{gocql.UUID(channelID), (*gocql.UUID)(beforeID), limit}
 	}
@@ -81,15 +93,17 @@ func (r *Repository) GetMessages(ctx context.Context, channelID uuid.UUID, limit
 		mContent                        string
 		mReplyTo                        *gocql.UUID
 		mCreatedAt                      time.Time
+		attachmentJSON                  string
 	)
-	for iter.Scan(&mChannelID, &mMessageID, &mUserID, &mContent, &mReplyTo, &mCreatedAt) {
+	for iter.Scan(&mChannelID, &mMessageID, &mUserID, &mContent, &mReplyTo, &mCreatedAt, &attachmentJSON) {
 		messages = append(messages, models.Message{
-			ChannelID: uuid.UUID(mChannelID),
-			MessageID: uuid.UUID(mMessageID),
-			UserID:    uuid.UUID(mUserID),
-			Content:   mContent,
-			ReplyTo:   (*uuid.UUID)(mReplyTo),
-			CreatedAt: mCreatedAt,
+			ChannelID:  uuid.UUID(mChannelID),
+			MessageID:  uuid.UUID(mMessageID),
+			UserID:     uuid.UUID(mUserID),
+			Content:    mContent,
+			Attachment: decodeAttachment(attachmentJSON),
+			ReplyTo:    (*uuid.UUID)(mReplyTo),
+			CreatedAt:  mCreatedAt,
 		})
 	}
 
@@ -109,17 +123,18 @@ func (r *Repository) GetMessage(ctx context.Context, channelID, messageID uuid.U
 		mContent                        string
 		mReplyTo                        *gocql.UUID
 		mCreatedAt                      time.Time
+		attachmentJSON                  string
 	)
 
 	err := r.session.Query(
 		`
-			SELECT channel_id, message_id, user_id, content, reply_to, created_at 
-			FROM messages 
+			SELECT channel_id, message_id, user_id, content, reply_to, created_at, attachment
+			FROM messages
 			WHERE channel_id = ? AND message_id = ?;
 		`,
-		gocql.UUID(messageID),
 		gocql.UUID(channelID),
-	).WithContext(ctx).Scan(&mChannelID, &mMessageID, &mUserID, &mContent, &mReplyTo, &mCreatedAt)
+		gocql.UUID(messageID),
+	).WithContext(ctx).Scan(&mChannelID, &mMessageID, &mUserID, &mContent, &mReplyTo, &mCreatedAt, &attachmentJSON)
 	if err != nil {
 		if errors.Is(err, gocql.ErrNotFound) {
 			return nil, fmt.Errorf("%s: %w", op, models.ErrMessageNotFound)
@@ -128,12 +143,13 @@ func (r *Repository) GetMessage(ctx context.Context, channelID, messageID uuid.U
 	}
 
 	return &models.Message{
-		ChannelID: uuid.UUID(mChannelID),
-		MessageID: uuid.UUID(mMessageID),
-		UserID:    uuid.UUID(mUserID),
-		Content:   mContent,
-		ReplyTo:   (*uuid.UUID)(mReplyTo),
-		CreatedAt: mCreatedAt,
+		ChannelID:  uuid.UUID(mChannelID),
+		MessageID:  uuid.UUID(mMessageID),
+		UserID:     uuid.UUID(mUserID),
+		Content:    mContent,
+		Attachment: decodeAttachment(attachmentJSON),
+		ReplyTo:    (*uuid.UUID)(mReplyTo),
+		CreatedAt:  mCreatedAt,
 	}, nil
 }
 
@@ -147,4 +163,15 @@ func (r *Repository) DeleteMessage(ctx context.Context, channelID, messageID uui
 	}
 
 	return nil
+}
+
+func decodeAttachment(value string) *models.Attachment {
+	if value == "" {
+		return nil
+	}
+	var attachment models.Attachment
+	if json.Unmarshal([]byte(value), &attachment) != nil {
+		return nil
+	}
+	return &attachment
 }

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -21,8 +22,16 @@ const (
 	ChannelOwnerDM        ChannelOwner = "dm"
 )
 
+type Attachment struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	URL  string `json:"url"`
+}
+
 // Message represents a single chat message sent within a channel.
 type Message struct {
+	Attachment *Attachment `json:"attachment,omitempty"`
 	// ChannelID identifies the channel where the message was posted.
 	ChannelID uuid.UUID `json:"channel_id" db:"channel_id"`
 
@@ -40,4 +49,20 @@ type Message struct {
 
 	// CreatedAt is the UTC timestamp when the message was created.
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+type DirectConversation struct {
+	ID           uuid.UUID
+	Participants [2]string
+}
+
+type directContextKey struct{}
+
+func WithDirectConversation(ctx context.Context, direct DirectConversation) context.Context {
+	return context.WithValue(ctx, directContextKey{}, direct)
+}
+
+func DirectConversationFromContext(ctx context.Context) (DirectConversation, bool) {
+	direct, ok := ctx.Value(directContextKey{}).(DirectConversation)
+	return direct, ok
 }

@@ -96,7 +96,7 @@ func (s server) join(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "can_speak": access.CanSpeak})
+	_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "can_speak": access.CanSpeak, "can_use_camera": access.CanSpeak})
 }
 
 func (s server) issueToken(userID, channelID string, canSpeak bool) (string, error) {
@@ -109,7 +109,7 @@ func (s server) issueToken(userID, channelID string, canSpeak bool) (string, err
 		Video     voiceGrant `json:"video"`
 	}{
 		Issuer: s.key, Subject: userID, NotBefore: now.Add(-5 * time.Second).Unix(), Expires: now.Add(5 * time.Minute).Unix(),
-		Video: voiceGrant{Room: channelID, RoomJoin: true, CanSubscribe: true, CanPublish: canSpeak, CanPublishSources: []string{"microphone"}},
+		Video: voiceGrant{Room: channelID, RoomJoin: true, CanSubscribe: true, CanPublish: canSpeak, CanPublishSources: []string{"microphone", "camera"}},
 	}
 	body, err := json.Marshal(claims)
 	if err != nil {

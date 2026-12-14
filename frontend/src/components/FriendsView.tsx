@@ -14,9 +14,10 @@ interface Friend {
 
 interface FriendsViewProps {
   onlineUsers?: Record<string, boolean>;
+  onOpenDirect: (friend: { user_id: string; username: string }) => void;
 }
 
-const FriendsView: React.FC<FriendsViewProps> = ({ onlineUsers = {} }) => {
+const FriendsView: React.FC<FriendsViewProps> = ({ onlineUsers = {}, onOpenDirect }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'online' | 'all' | 'pending' | 'blocked' | 'add'>('online');
   const [relationships, setRelationships] = useState<Friend[]>([]);
@@ -427,7 +428,7 @@ const FriendsView: React.FC<FriendsViewProps> = ({ onlineUsers = {} }) => {
                       {(activeTab === 'all' || activeTab === 'online') && (
                         <>
                           <button 
-                            onClick={() => alert(`Чат с ${friend.username} в разработке!`)}
+                            onClick={() => onOpenDirect(friend)}
                             className="bg-brand-blue-light text-brand-blue hover:bg-brand-blue hover:text-white p-2.5 rounded-xl transition-all shadow-sm active:scale-95"
                             title="Начать чат"
                           >

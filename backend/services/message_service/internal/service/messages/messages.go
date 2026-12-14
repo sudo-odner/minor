@@ -13,7 +13,7 @@ import (
 )
 
 type Repository interface {
-	SaveMessage(ctx context.Context, authorID, channelID uuid.UUID, content string, replyTo *uuid.UUID) (*models.Message, error)
+	SaveMessage(ctx context.Context, authorID, channelID uuid.UUID, content string, replyTo *uuid.UUID, attachment *models.Attachment) (*models.Message, error)
 	GetMessages(ctx context.Context, channelID uuid.UUID, limit int, beforeID *uuid.UUID) ([]models.Message, error)
 	GetMessage(ctx context.Context, channelID, messageID uuid.UUID) (*models.Message, error)
 	DeleteMessage(ctx context.Context, channelID uuid.UUID, messageID uuid.UUID) error
@@ -40,6 +40,9 @@ func New(log *zap.Logger, repo Repository, brokerProducer BrokerProducer, commun
 }
 
 func (ms *MessageService) loadPermissionMask(ctx context.Context, userID, channelID uuid.UUID) (authz.Permission, error) {
+	if direct, ok := models.DirectConversationFromContext(ctx); ok && direct.ID == channelID {
+		return authz.PermViewChannel | authz.PermSendMessages, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	return ms.communityClient.FetchPermission(ctx, userID, channelID)
@@ -51,6 +54,7 @@ func (ms *MessageService) SaveMessage(
 	userID, channelID uuid.UUID,
 	content string,
 	replyTo *uuid.UUID,
+	attachment *models.Attachment,
 ) (*models.Message, error) {
 	const op = "service.messages.SaveMessage"
 	log := ms.log.With(zap.String("op", op))
@@ -74,7 +78,11 @@ func (ms *MessageService) SaveMessage(
 		return nil, models.ErrPermissionDenied
 	}
 
-	msg, err := ms.repo.SaveMessage(ctx, userID, channelID, content, replyTo)
+	if attachment != nil && !authz.Has(maskPermission, authz.PermAttachFiles) {
+		return nil, models.ErrPermissionDenied
+	}
+
+	msg, err := ms.repo.SaveMessage(ctx, userID, channelID, content, replyTo, attachment)
 	if err != nil {
 		log.Error("failed save message", zap.Error(err))
 		return nil, fmt.Errorf("%s: %w", op, err)

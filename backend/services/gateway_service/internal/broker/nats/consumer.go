@@ -57,7 +57,11 @@ func (cm *ConsumerManager) StartAllConsumers(ctx context.Context) error {
 		}
 		payload, err := json.Marshal(map[string]any{"op": 1, "t": eventType, "d": data})
 		if err == nil {
-			cm.broadcastChannel(ctx, channelID, payload)
+			if users, ok := data["direct_users"].([]any); ok && len(users) == 2 {
+				cm.hub.BroadcastWhere(payload, func(userID string) bool { return users[0] == userID || users[1] == userID })
+			} else {
+				cm.broadcastChannel(ctx, channelID, payload)
+			}
 		}
 	})
 	if err != nil {

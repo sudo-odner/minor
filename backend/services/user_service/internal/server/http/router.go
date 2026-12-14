@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"github.com/google/uuid"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -10,8 +12,9 @@ import (
 )
 
 type Handlers struct {
-	User   *handler.UserHandler
-	Friend *handler.FriendHandler
+	User       *handler.UserHandler
+	Friend     *handler.FriendHandler
+	CanMessage func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
 }
 
 func NewRouter(log *zap.Logger, handlers Handlers) http.Handler {
@@ -21,6 +24,24 @@ func NewRouter(log *zap.Logger, handlers Handlers) http.Handler {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
+	r.Get("/internal/direct/{peer}", func(w http.ResponseWriter, r *http.Request) {
+		user, userErr := uuid.Parse(r.Header.Get("X-User-ID"))
+		peer, peerErr := uuid.Parse(chi.URLParam(r, "peer"))
+		if userErr != nil || peerErr != nil || user == peer {
+			http.Error(w, "invalid direct conversation", http.StatusBadRequest)
+			return
+		}
+		allowed, err := handlers.CanMessage(r.Context(), user, peer)
+		if err != nil {
+			http.Error(w, "relationship service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !allowed {
+			http.Error(w, "direct conversation forbidden", http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	// API Routes
 	r.Route("/api/v1/users", func(r chi.Router) {
 		r.Post("/", handlers.User.CreateUser())

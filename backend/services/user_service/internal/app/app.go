@@ -7,6 +7,7 @@ import (
 	grpcServ "github.com/sudo-odner/minor/backend/services/user_service/internal/app/grpc"
 	httpServer "github.com/sudo-odner/minor/backend/services/user_service/internal/app/http"
 	"github.com/sudo-odner/minor/backend/services/user_service/internal/broker/nats"
+	presenceClient "github.com/sudo-odner/minor/backend/services/user_service/internal/client/grpc/presence"
 	"github.com/sudo-odner/minor/backend/services/user_service/internal/config"
 	"github.com/sudo-odner/minor/backend/services/user_service/internal/repository/postgres"
 	grpcRouter "github.com/sudo-odner/minor/backend/services/user_service/internal/server/grpc"
@@ -14,7 +15,6 @@ import (
 	"github.com/sudo-odner/minor/backend/services/user_service/internal/server/http/handler"
 	friendService "github.com/sudo-odner/minor/backend/services/user_service/internal/service/friend"
 	userService "github.com/sudo-odner/minor/backend/services/user_service/internal/service/user"
-	presenceClient "github.com/sudo-odner/minor/backend/services/user_service/internal/client/grpc/presence"
 	"go.uber.org/zap"
 )
 
@@ -69,8 +69,9 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 
 	// 5. Initialize HTTP Router
 	router := httpRouter.NewRouter(log, httpRouter.Handlers{
-		User:   uHandler,
-		Friend: fHandler,
+		User:       uHandler,
+		Friend:     fHandler,
+		CanMessage: frnService.CanMessage,
 	})
 
 	// 6. Initialize HTTP Server

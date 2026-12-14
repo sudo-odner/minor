@@ -6,7 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
@@ -18,16 +22,20 @@ import (
 )
 
 type MessageService interface {
-	SaveMessage(ctx context.Context, userID, channelID uuid.UUID, content string, replyTo *uuid.UUID) (*models.Message, error)
+	SaveMessage(ctx context.Context, userID, channelID uuid.UUID, content string, replyTo *uuid.UUID, attachment *models.Attachment) (*models.Message, error)
 	GetMessages(ctx context.Context, userID, channelID uuid.UUID, limit int, beforeID *uuid.UUID) ([]models.Message, error)
 	GetMessage(ctx context.Context, userID, channelID, messageID uuid.UUID) (*models.Message, error)
 	DeleteMessage(ctx context.Context, userID, channelID, messageID uuid.UUID) error
 }
 
+var attachmentID = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
 type MessageHandler struct {
 	log            *zap.Logger
 	messageService MessageService
 	validate       *validator.Validate
+	uploadURL      string
+	uploadClient   *http.Client
 }
 
 // TODO: Need to write logs
@@ -37,6 +45,8 @@ func New(log *zap.Logger, messageService MessageService) *MessageHandler {
 		log:            log,
 		messageService: messageService,
 		validate:       validator.New(),
+		uploadURL:      strings.TrimRight(os.Getenv("UPLOAD_SERVICE_URL"), "/"),
+		uploadClient:   &http.Client{Timeout: 3 * time.Second},
 	}
 }
 
@@ -101,7 +111,24 @@ func (mh *MessageHandler) SendMessage() http.HandlerFunc {
 			return
 		}
 
-		msg, err := mh.messageService.SaveMessage(r.Context(), userID, channelID, req.Content, replyToUUID)
+		var attachment *models.Attachment
+		if req.AttachmentID != "" {
+			if !attachmentID.MatchString(req.AttachmentID) {
+				handler.RenderError(w, r, http.StatusBadRequest, handler.CodeInvalidRequset, "invalid attachment id")
+				return
+			}
+			attachment, err = mh.loadAttachment(r.Context(), userID, channelID, req.AttachmentID)
+			if err != nil {
+				if errors.Is(err, errAttachmentNotFound) {
+					handler.RenderError(w, r, http.StatusBadRequest, handler.CodeInvalidRequset, "attachment does not belong to this upload")
+				} else {
+					handler.RenderError(w, r, http.StatusServiceUnavailable, handler.CodeInternalServerError, "attachment service unavailable")
+				}
+				return
+			}
+		}
+
+		msg, err := mh.messageService.SaveMessage(r.Context(), userID, channelID, req.Content, replyToUUID, attachment)
 		if err != nil {
 			if renderChannelError(w, r, err) {
 				return
@@ -121,12 +148,13 @@ func (mh *MessageHandler) SendMessage() http.HandlerFunc {
 
 		render.Status(r, http.StatusCreated)
 		render.JSON(w, r, Message{
-			MessageID: msg.MessageID.String(),
-			ChannelID: msg.ChannelID.String(),
-			AuthorID:  msg.UserID.String(),
-			Content:   msg.Content,
-			ReplyTo:   replyToStr,
-			CreateAt:  msg.CreatedAt,
+			MessageID:  msg.MessageID.String(),
+			ChannelID:  msg.ChannelID.String(),
+			AuthorID:   msg.UserID.String(),
+			Content:    msg.Content,
+			Attachment: msg.Attachment,
+			ReplyTo:    replyToStr,
+			CreateAt:   msg.CreatedAt,
 		})
 	}
 }
@@ -210,12 +238,13 @@ func (mh *MessageHandler) GetMessages() http.HandlerFunc {
 				replyToStr = msg.ReplyTo.String()
 			}
 			msgModels = append(msgModels, Message{
-				MessageID: msg.MessageID.String(),
-				ChannelID: msg.ChannelID.String(),
-				AuthorID:  msg.UserID.String(),
-				Content:   msg.Content,
-				ReplyTo:   replyToStr,
-				CreateAt:  msg.CreatedAt,
+				MessageID:  msg.MessageID.String(),
+				ChannelID:  msg.ChannelID.String(),
+				AuthorID:   msg.UserID.String(),
+				Content:    msg.Content,
+				Attachment: msg.Attachment,
+				ReplyTo:    replyToStr,
+				CreateAt:   msg.CreatedAt,
 			})
 		}
 
@@ -279,12 +308,13 @@ func (mh *MessageHandler) GetMessage() http.HandlerFunc {
 
 		render.Status(r, http.StatusOK)
 		render.JSON(w, r, Message{
-			MessageID: msg.MessageID.String(),
-			ChannelID: msg.ChannelID.String(),
-			AuthorID:  msg.UserID.String(),
-			Content:   msg.Content,
-			ReplyTo:   strReplyTo,
-			CreateAt:  msg.CreatedAt,
+			MessageID:  msg.MessageID.String(),
+			ChannelID:  msg.ChannelID.String(),
+			AuthorID:   msg.UserID.String(),
+			Content:    msg.Content,
+			Attachment: msg.Attachment,
+			ReplyTo:    strReplyTo,
+			CreateAt:   msg.CreatedAt,
 		})
 	}
 }
@@ -356,4 +386,73 @@ func renderChannelError(w http.ResponseWriter, r *http.Request, err error) bool 
 		return false
 	}
 	return true
+}
+
+var errAttachmentNotFound = errors.New("attachment not found")
+
+func (mh *MessageHandler) loadAttachment(ctx context.Context, userID, channelID uuid.UUID, id string) (*models.Attachment, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, mh.uploadURL+"/internal/attachments/"+channelID.String()+"/"+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-User-ID", userID.String())
+	res, err := mh.uploadClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, errAttachmentNotFound
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upload metadata returned status %d", res.StatusCode)
+	}
+	var attachment models.Attachment
+	if err := json.NewDecoder(res.Body).Decode(&attachment); err != nil {
+		return nil, err
+	}
+	return &attachment, nil
+}
+
+var directNamespace = uuid.MustParse("fd811e7b-5454-44d0-8574-52be06481526")
+
+func (mh *MessageHandler) DirectConversation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, userErr := uuid.Parse(r.Header.Get("X-User-ID"))
+		peer, peerErr := uuid.Parse(chi.URLParam(r, "peer"))
+		if userErr != nil || peerErr != nil || user == peer {
+			handler.RenderError(w, r, http.StatusBadRequest, handler.CodeInvalidRequset, "invalid direct conversation")
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(os.Getenv("USER_SERVICE_URL"), "/")+"/internal/direct/"+peer.String(), nil)
+		if err != nil {
+			http.Error(w, "relationship service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		req.Header.Set("X-User-ID", user.String())
+		res, err := mh.uploadClient.Do(req)
+		if err != nil {
+			http.Error(w, "relationship service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		res.Body.Close()
+		if res.StatusCode == http.StatusForbidden {
+			handler.RenderError(w, r, http.StatusForbidden, "FORBIDDEN", "direct messages require a current friendship")
+			return
+		}
+		if res.StatusCode != http.StatusNoContent {
+			http.Error(w, "relationship service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		first, second := user.String(), peer.String()
+		if first > second {
+			first, second = second, first
+		}
+		direct := models.DirectConversation{
+			ID:           uuid.NewSHA1(directNamespace, []byte(first+":"+second)),
+			Participants: [2]string{first, second},
+		}
+		chi.RouteContext(r.Context()).URLParams.Add("channel_id", direct.ID.String())
+		next.ServeHTTP(w, r.WithContext(models.WithDirectConversation(r.Context(), direct)))
+	})
 }

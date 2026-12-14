@@ -1,4 +1,3 @@
-import FilePanel from "../components/files/FilePanel";
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -30,7 +29,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
   // Списки данных
   const [servers, setServers] = useState<any[]>([]);
   const [channels, setChannels] = useState<any[]>([]);
-  const [showFiles, setShowFiles] = useState(false);
+  const [direct, setDirect] = useState<{ user_id: string; username: string } | null>(null);
   const [memberListVersion, setMemberListVersion] = useState(0);
   // Map of userId -> isOnline for real-time presence
   const [onlineUsers, setOnlineUsers] = useState<Record<string, boolean>>({});
@@ -38,6 +37,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
   // Состояния выбора
   const [activeServer, setActiveServer] = useState<any | null>(null);
   const [activeChannel, setActiveChannel] = useState<any | null>(null);
+  const [voiceChannel, setVoiceChannel] = useState<{ id: string; name: string; serverId: string } | null>(null);
 
   // Состояния модалок
   const [isCreateServerOpen, setIsCreateServerOpen] = useState(false);
@@ -122,6 +122,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
               case 'CHANNEL_DELETE':
                 setChannels((prev: any[]) => prev.filter(ch => ch.id !== data.channel_id));
                 setActiveChannel((prev: any) => prev && prev.id === data.channel_id ? null : prev);
+                setVoiceChannel((prev) => prev?.id === data.channel_id ? null : prev);
                 break;
               case 'MEMBER_ADD':
               case 'MEMBER_REMOVE':
@@ -155,6 +156,11 @@ const MainLayout = ({ children }: MainLayoutProps) => {
     });
     setActiveChannel(newChannel);
   };
+
+  const selectedVoice = activeChannel?.type === 2 && activeServer
+    ? { id: activeChannel.id, name: activeChannel.name, serverId: activeServer.id }
+    : null;
+  const displayedVoice = selectedVoice ?? voiceChannel;
 
   return (
     <div className="flex h-screen w-full bg-brand-bg text-[#060607] overflow-hidden font-sans transition-colors duration-200">
@@ -271,7 +277,10 @@ const MainLayout = ({ children }: MainLayoutProps) => {
                 {channels.filter(ch => ch.type === 2).map((channel) => (
                   <div
                     key={channel.id}
-                    onClick={() => setActiveChannel(channel)}
+                    onClick={() => {
+                      setActiveChannel(channel);
+                      setVoiceChannel({ id: channel.id, name: channel.name, serverId: activeServer.id });
+                    }}
                     className={`group flex items-center justify-between px-2 py-1.5 rounded cursor-pointer transition-colors ${
                       activeChannel?.id === channel.id ? 'bg-brand-blue-light text-brand-blue font-semibold' : 'text-gray-600 hover:bg-brand-blue-light/50 hover:text-brand-blue'
                     }`}
@@ -298,7 +307,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
           ) : (
             <>
               <div 
-                onClick={() => setActiveChannel(null)}
+                onClick={() => { setActiveChannel(null); setDirect(null); }}
                 className={`flex items-center px-3 py-2 rounded-lg cursor-pointer transition-colors mb-4 ${
                   !activeChannel ? 'bg-brand-blue-light text-brand-blue' : 'text-gray-600 hover:bg-brand-blue-light/50 hover:text-brand-blue'
                 }`}
@@ -311,7 +320,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
               </div>
               <div className="space-y-0.5">
                 <div className="px-2 py-1.5 text-xs text-gray-500 italic">
-                  Нажмите на друга для начала личной переписки.
+                  {direct ? direct.username : "Откройте переписку из списка друзей."}
                 </div>
               </div>
             </>
@@ -351,24 +360,22 @@ const MainLayout = ({ children }: MainLayoutProps) => {
 
       {/* ПАНЕЛЬ 3: ОСНОВНОЙ ЧАТ (Центральная) */}
       <main className="flex-1 flex flex-col min-w-0 bg-white transition-colors duration-200">
-        <div className="flex justify-end border-b border-brand-blue-light px-5 py-2">
-          <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}
-            className="rounded-lg px-3 py-1 text-sm font-medium text-brand-blue hover:bg-brand-blue-light">
-            Файлы
-          </button>
-        </div>
-        <div hidden={!showFiles}><FilePanel /></div>
-        {activeChannel?.type === 2 && activeServer ? (
-          <Suspense fallback={<p className="p-6 text-sm text-gray-500">Загрузка голосового канала…</p>}>
-            <VoiceRoom key={activeChannel.id} channelId={activeChannel.id} channelName={activeChannel.name} serverId={activeServer.id} />
+        {displayedVoice && (
+          <Suspense fallback={selectedVoice ? <p className="p-6 text-sm text-gray-500">Загрузка голосового канала…</p> : null}>
+            <VoiceRoom key={displayedVoice.id} channelId={displayedVoice.id} channelName={displayedVoice.name}
+              serverId={displayedVoice.serverId} compact={!selectedVoice}
+              onJoin={() => setVoiceChannel(displayedVoice)} />
           </Suspense>
-        ) : activeChannel?.type === 1 ? (
+        )}
+        {!activeServer && direct ? (
+          <ChatContainer key={direct.user_id} channelId={direct.user_id} channelName={direct.username} direct />
+        ) : selectedVoice ? null : activeChannel?.type === 1 ? (
           <ChatContainer 
             channelId={activeChannel.id} 
             channelName={activeChannel.name} 
           />
         ) : !activeServer ? (
-          <FriendsView onlineUsers={onlineUsers} />
+          <FriendsView onlineUsers={onlineUsers} onOpenDirect={setDirect} />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
             <div className="w-20 h-20 bg-brand-blue-light/50 rounded-full flex items-center justify-center mb-4 transition-colors">

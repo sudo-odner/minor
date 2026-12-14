@@ -117,6 +117,12 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 			w.Write([]byte("ok"))
 		})
 
+		r.Route("/direct/{peer}", func(r chi.Router) {
+			r.Use(messageHandler.DirectConversation)
+			r.Post("/", messageHandler.SendMessage())
+			r.Get("/", messageHandler.GetMessages())
+		})
+
 		r.Route("/{channel_id}", func(r chi.Router) {
 			r.Post("/", messageHandler.SendMessage())
 			r.Get("/", messageHandler.GetMessages())
