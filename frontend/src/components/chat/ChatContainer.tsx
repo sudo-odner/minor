@@ -108,10 +108,9 @@ const ChatContainer: React.FC<ChatContainerProps> = ({ channelId, channelName })
 
   const handleSend = async (content: string) => {
     try {
-      await sendMessage(channelId, content);
-      // Мы не добавляем сообщение в стейт здесь вручную, 
-      // оно прилетит к нам через WebSocket (как в Discord),
-      // что гарантирует синхронизацию всех клиентов.
+      const message = await sendMessage(channelId, content);
+      setMessages((current) => current.some((item) => item.message_id === message.message_id)
+        ? current : [...current, message]);
     } catch (err) {
       alert("Ошибка отправки");
     }

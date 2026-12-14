@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import FilePanel from "../components/files/FilePanel";
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { api } from '../api/axios';
@@ -15,6 +16,8 @@ import ChatContainer from '../components/chat/ChatContainer';
 import FriendsView from '../components/FriendsView';
 import { useTheme } from '../context/ThemeContext';
 
+const VoiceRoom = lazy(() => import("../components/voice/VoiceRoom"));
+
 interface MainLayoutProps {
   children: React.ReactNode;
 }
@@ -27,6 +30,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
   // Списки данных
   const [servers, setServers] = useState<any[]>([]);
   const [channels, setChannels] = useState<any[]>([]);
+  const [showFiles, setShowFiles] = useState(false);
   const [memberListVersion, setMemberListVersion] = useState(0);
   // Map of userId -> isOnline for real-time presence
   const [onlineUsers, setOnlineUsers] = useState<Record<string, boolean>>({});
@@ -230,7 +234,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
               </div>
               
               <div className="space-y-0.5 mb-4">
-                {channels.filter(ch => ch.type === 0).map((channel) => (
+                {channels.filter(ch => ch.type === 1).map((channel) => (
                   <div
                     key={channel.id}
                     onClick={() => setActiveChannel(channel)}
@@ -264,7 +268,7 @@ const MainLayout = ({ children }: MainLayoutProps) => {
               </div>
               
               <div className="space-y-0.5">
-                {channels.filter(ch => ch.type === 1).map((channel) => (
+                {channels.filter(ch => ch.type === 2).map((channel) => (
                   <div
                     key={channel.id}
                     onClick={() => setActiveChannel(channel)}
@@ -347,7 +351,18 @@ const MainLayout = ({ children }: MainLayoutProps) => {
 
       {/* ПАНЕЛЬ 3: ОСНОВНОЙ ЧАТ (Центральная) */}
       <main className="flex-1 flex flex-col min-w-0 bg-white transition-colors duration-200">
-        {activeChannel ? (
+        <div className="flex justify-end border-b border-brand-blue-light px-5 py-2">
+          <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}
+            className="rounded-lg px-3 py-1 text-sm font-medium text-brand-blue hover:bg-brand-blue-light">
+            Файлы
+          </button>
+        </div>
+        <div hidden={!showFiles}><FilePanel /></div>
+        {activeChannel?.type === 2 && activeServer ? (
+          <Suspense fallback={<p className="p-6 text-sm text-gray-500">Загрузка голосового канала…</p>}>
+            <VoiceRoom key={activeChannel.id} channelId={activeChannel.id} channelName={activeChannel.name} serverId={activeServer.id} />
+          </Suspense>
+        ) : activeChannel?.type === 1 ? (
           <ChatContainer 
             channelId={activeChannel.id} 
             channelName={activeChannel.name} 

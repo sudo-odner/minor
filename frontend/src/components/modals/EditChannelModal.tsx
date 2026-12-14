@@ -91,7 +91,7 @@ const EditChannelModal: React.FC<EditChannelModalProps> = ({
             <label className="text-xs font-bold text-gray-400 uppercase tracking-widest px-1">Имя канала</label>
             <div className="relative flex items-center">
               <span className="absolute left-4 text-brand-blue opacity-50 text-xl font-light">
-                {channel.type === 0 ? '#' : '🔊'}
+                {channel.type === 1 ? '#' : '🔊'}
               </span>
               <input
                 type="text"

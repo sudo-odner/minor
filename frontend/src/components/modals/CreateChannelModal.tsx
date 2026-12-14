@@ -15,7 +15,7 @@ const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
   onChannelCreated,
 }) => {
   const [name, setName] = useState('');
-  const [type, setType] = useState<number>(0); // 0 - Текстовый, 1 - Голосовой
+  const [type, setType] = useState<number>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,9 +69,9 @@ const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
             
             {/* Текстовый */}
             <div 
-              onClick={() => setType(0)}
+              onClick={() => setType(1)}
               className={`flex items-center p-4 rounded-2xl cursor-pointer transition-all border ${
-                type === 0 ? 'bg-brand-blue-light/50 border-brand-blue-light text-brand-blue shadow-sm' : 'bg-gray-50 border-transparent text-gray-500 hover:bg-gray-100'
+                type === 1 ? 'bg-brand-blue-light/50 border-brand-blue-light text-brand-blue shadow-sm' : 'bg-gray-50 border-transparent text-gray-500 hover:bg-gray-100'
               }`}
             >
               <span className="text-3xl mr-4 opacity-50">#</span>
@@ -83,9 +83,9 @@ const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
 
             {/* Голосовой */}
             <div 
-              onClick={() => setType(1)}
+              onClick={() => setType(2)}
               className={`flex items-center p-4 rounded-2xl cursor-pointer transition-all border ${
-                type === 1 ? 'bg-brand-blue-light/50 border-brand-blue-light text-brand-blue shadow-sm' : 'bg-gray-50 border-transparent text-gray-500 hover:bg-gray-100'
+                type === 2 ? 'bg-brand-blue-light/50 border-brand-blue-light text-brand-blue shadow-sm' : 'bg-gray-50 border-transparent text-gray-500 hover:bg-gray-100'
               }`}
             >
               <span className="text-3xl mr-4 opacity-50">🔊</span>
@@ -100,7 +100,7 @@ const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
           <div className="space-y-2">
             <label className="text-xs font-bold text-gray-400 uppercase tracking-widest px-1">Имя канала</label>
             <div className="relative flex items-center">
-              <span className="absolute left-4 text-brand-blue opacity-50 text-xl font-light">{type === 0 ? '#' : '🔊'}</span>
+              <span className="absolute left-4 text-brand-blue opacity-50 text-xl font-light">{type === 1 ? '#' : '🔊'}</span>
               <input
                 type="text"
                 required
