@@ -339,7 +339,6 @@ services:
             - CASSANDRA_KEYSPACE=chat
             - REDIS_URL=redis://redis-cache:6379
             - NATS_URL=nats://nats:4222
-            - GRPC_CLIENT_DM_TARGET=dm-service:50051
             - GRPC_CLIENT_COMMUNITY_TARGET=community-service:50051
         env_file:
             - ../backend/services/message_service/.env
@@ -460,6 +459,9 @@ services:
             - NATS_URL=nats://nats:4222
             - PRESENCE_GRPC_ADDR=presence_service:50051
             - USER_GRPC_ADDR=user_service:50051
+            - SMTP_HOST=${SMTP_HOST:-mailpit}
+            - SMTP_PORT=${SMTP_PORT:-1025}
+            - SMTP_FROM=${SMTP_FROM:-minor@localhost}
         networks:
             - minor-network
         labels:
@@ -475,6 +477,66 @@ services:
             #     condition: service_healthy
             # user_service:
             #     condition: service_healthy
+
+    mailpit:
+        image: axllent/mailpit:v1.27
+        ports:
+            - "127.0.0.1:8025:8025"
+        networks:
+            - minor-network
+
+    upload_service:
+        build: ../backend/services/upload_service
+        volumes:
+            - upload-data:/uploads
+        networks:
+            - minor-network
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.upload.rule=PathPrefix(`/api/v1/uploads`)"
+            - "traefik.http.routers.upload.entrypoints=web"
+            - "traefik.http.routers.upload.middlewares=auth-verify"
+            - "traefik.http.services.upload.loadbalancer.server.port=8088"
+
+    signal_service:
+        build: ../backend/services/signal_service
+        environment:
+            COMMUNITY_URL: http://community-service:8082
+            LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-minor-local}
+            LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET to at least 32 characters}
+        networks:
+            - minor-network
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.voice.rule=PathPrefix(`/api/v1/voice/`)"
+            - "traefik.http.routers.voice.entrypoints=web"
+            - "traefik.http.routers.voice.middlewares=auth-verify"
+            - "traefik.http.services.voice.loadbalancer.server.port=8089"
+
+    sfu_service:
+        image: livekit/livekit-server:v1.10.0
+        environment:
+            LIVEKIT_CONFIG: |
+                port: 7880
+                rtc:
+                  tcp_port: 7881
+                  udp_port: 7882
+                  node_ip: ${LIVEKIT_NODE_IP:-127.0.0.1}
+                keys:
+                  "${LIVEKIT_API_KEY:-minor-local}": "${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET to at least 32 characters}"
+        ports:
+            - "7881:7881/tcp"
+            - "7882:7882/udp"
+        networks:
+            - minor-network
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.sfu.rule=Path(`/rtc`) || PathPrefix(`/rtc/`)"
+            - "traefik.http.routers.sfu.entrypoints=web"
+            - "traefik.http.services.sfu.loadbalancer.server.port=7880"
+
+volumes:
+    upload-data:
 
 # NETWORKS
 networks:
