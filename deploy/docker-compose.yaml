@@ -523,15 +523,11 @@ services:
                   tcp_port: 7881
                   udp_port: 7882
                   node_ip: ${LIVEKIT_NODE_IP:-127.0.0.1}
-                turn:
-                  enabled: true
-                  udp_port: 3478
                 keys:
                   "${LIVEKIT_API_KEY:-minor-local}": "${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET to at least 32 characters}"
         ports:
             - "7881:7881/tcp"
             - "7882:7882/udp"
-            - "3478:3478/udp"
         networks:
             - minor-network
         labels:
