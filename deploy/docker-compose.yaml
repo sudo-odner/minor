@@ -43,7 +43,6 @@ services:
         container_name: traefik-gateway
         restart: unless-stopped
         command:
-            - "--api.insecure=true"
             - "--providers.docker=true"
             - "--providers.docker.exposedbydefault=false"
             - "--entrypoints.web.address=:80"
@@ -51,7 +50,6 @@ services:
             - "--providers.docker.endpoint=tcp://socket-proxy:2375"
         ports:
             - "80:80"
-            - "8080:8080"
         depends_on:
             - socket-proxy
         networks:
