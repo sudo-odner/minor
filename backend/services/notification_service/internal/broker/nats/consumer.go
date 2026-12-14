@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
-	messageEvents "github.com/sudo-odner/minor-shared/pkg/nats/events/message"
 	authEvents "github.com/sudo-odner/minor-shared/pkg/nats/events/auth"
+	messageEvents "github.com/sudo-odner/minor-shared/pkg/nats/events/message"
 	service "github.com/sudo-odner/minor/backend/services/notification_service/internal/service/notifier"
 	"go.uber.org/zap"
 )
@@ -95,7 +96,8 @@ func (c *NotificationConsumer) StartAuthConsumer(ctx context.Context) error {
 		}
 
 		if err != nil {
-			msg.Nak()
+			c.log.Warn("auth notification failed", zap.String("subject", subject), zap.Error(err))
+			_ = msg.NakWithDelay(10 * time.Second)
 			return
 		}
 		msg.Ack()
