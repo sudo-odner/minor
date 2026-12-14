@@ -3,8 +3,8 @@ package redis
 import (
 	"context"
 	"fmt"
-	"time"
 	"github.com/redis/go-redis/v9"
+	"time"
 )
 
 const (
@@ -28,9 +28,9 @@ func (r *RedisSessionRepo) SetRefreshToken(ctx context.Context, userID string, t
 	userKey := fmt.Sprintf(userSessionsPrefix, userID)
 
 	pipe := r.client.Pipeline()
-	
+
 	pipe.Set(ctx, tokenKey, userID, ttl)
-	
+
 	pipe.SAdd(ctx, userKey, tokenID)
 	pipe.Expire(ctx, userKey, ttl)
 
@@ -42,7 +42,6 @@ func (r *RedisSessionRepo) SetRefreshToken(ctx context.Context, userID string, t
 func (r *RedisSessionRepo) GetUserIDByRefreshToken(ctx context.Context, tokenID string) (string, error) {
 	tokenKey := fmt.Sprintf(refreshPrefix, tokenID)
 	userID, err := r.client.Get(ctx, tokenKey).Result()
-	fmt.Println(tokenKey, userID)
 	if err == redis.Nil {
 		return "", fmt.Errorf("session not found")
 	}
@@ -62,7 +61,7 @@ func (r *RedisSessionRepo) DeleteRefreshToken(ctx context.Context, tokenID strin
 	pipe := r.client.Pipeline()
 	pipe.Del(ctx, tokenKey)
 	pipe.SRem(ctx, userKey, tokenID)
-	
+
 	_, err = pipe.Exec(ctx)
 	return err
 }
@@ -70,7 +69,7 @@ func (r *RedisSessionRepo) DeleteRefreshToken(ctx context.Context, tokenID strin
 // DeleteAllUserSessions удаляет все токены пользователя (при смене пароля)
 func (r *RedisSessionRepo) DeleteAllUserSessions(ctx context.Context, userID string) error {
 	userKey := fmt.Sprintf(userSessionsPrefix, userID)
-	
+
 	tokens, err := r.client.SMembers(ctx, userKey).Result()
 	if err != nil {
 		return err

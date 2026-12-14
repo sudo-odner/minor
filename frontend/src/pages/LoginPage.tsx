@@ -22,8 +22,9 @@ const LoginPage: React.FC = () => {
             login(response.data); 
             navigate('/');
         } catch (err: any) {
-            const errMsg = err.response?.data?.error?.message || err.response?.data?.error || 'Неверный логин или пароль';
-            setError(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
+            setError(err.response?.status === 401
+                ? 'Неверный email или пароль. Используйте аккаунт, зарегистрированный на этом стенде.'
+                : 'Не удалось войти. Попробуйте ещё раз.');
         } finally {
             setLoading(false);
         }

@@ -31,7 +31,7 @@ api.interceptors.response.use(
     const originalRequest = error.config;
 
     // Если ошибка 401 (Unauthorized) и мы еще не пробовали обновлять токен (флаг _retry)
-    if (error.response?.status === 401 && !originalRequest.url.includes('/refresh') && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest.url?.startsWith('/auth/') && !originalRequest._retry) {
       originalRequest._retry = true;
 
       try {

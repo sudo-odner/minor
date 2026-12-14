@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-chi/render"
 	"github.com/sudo-odner/minor/backend/services/auth_service/internal/lib/cookie"
 	"github.com/sudo-odner/minor/backend/services/auth_service/internal/models"
+	authservice "github.com/sudo-odner/minor/backend/services/auth_service/internal/service/auth"
 	"go.uber.org/zap"
 )
 
@@ -62,11 +64,11 @@ func (ah *AuthHTTPHandler) Login(ctx context.Context) http.HandlerFunc {
 
 		res, err := ah.authService.Login(ctx, &req, ip, userAgent)
 		if err != nil {
-			// if errors.Is(err, service.ErrInvalidCredentials) {
-			// 	render.Status(r, http.StatusUnauthorized)
-			// 	render.JSON(w, r, map[string]string{"error": "invalid email or password"})
-			// 	return
-			// }
+			if errors.Is(err, authservice.ErrInvalidCredentials) {
+				render.Status(r, http.StatusUnauthorized)
+				render.JSON(w, r, map[string]string{"error": "invalid_credentials"})
+				return
+			}
 
 			log.Warn("login failed", zap.Error(err))
 			render.Status(r, http.StatusInternalServerError)

@@ -79,8 +79,6 @@ func (as *AuthService) ResetPassword(ctx context.Context, payload *models.ResetP
 		return fmt.Errorf("%s: %w", path, err)
 	}
 
-	fmt.Println("new Password before hashing:", payload.Password)
-	
 	hash, err := bcrypt.GenerateFromPassword([]byte(payload.Password), bcrypt.DefaultCost)
 	if err != nil {
 		log.Warn("failed to generate hash from password", zap.Error(err))

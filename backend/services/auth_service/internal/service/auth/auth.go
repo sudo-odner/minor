@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,9 +16,10 @@ import (
 )
 
 var (
-	ErrUserAlreadyExists = errors.New("user with this email already exists")
-	ErrInvalidToken      = errors.New("invalid token")
-	ErrExpiredToken      = errors.New("token has expired")
+	ErrUserAlreadyExists  = errors.New("user with this email already exists")
+	ErrInvalidCredentials = errors.New("invalid email or password")
+	ErrInvalidToken       = errors.New("invalid token")
+	ErrExpiredToken       = errors.New("token has expired")
 )
 
 // NATS interface
@@ -81,16 +83,18 @@ func (as *AuthService) Login(ctx context.Context, loginUser *models.LoginUser, i
 
 	log.Info("attempting to login user")
 
-	user, err := as.authRepository.GetByEmail(ctx, loginUser.Email)
+	user, err := as.authRepository.GetByEmail(ctx, strings.TrimSpace(loginUser.Email))
+	if errors.Is(err, models.ErrUserNotFound) {
+		return nil, ErrInvalidCredentials
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
 
-
-	loginHash, err := bcrypt.GenerateFromPassword([]byte(loginUser.Password), bcrypt.DefaultCost)
-	fmt.Println(loginUser.Password, string(loginHash), user.PasswordHash)
-	fmt.Println("GET FROM DB HASH:", user.PasswordHash)
 	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(loginUser.Password))
+	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		return nil, ErrInvalidCredentials
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
