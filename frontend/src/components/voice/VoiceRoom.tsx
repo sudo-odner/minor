@@ -16,6 +16,7 @@ export default function VoiceRoom({ channelId, channelName, serverId }: {
   const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "reconnecting">("idle");
   const [canSpeak, setCanSpeak] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
+  const [micPending, setMicPending] = useState(false);
   const [error, setError] = useState("");
   const [audioBlocked, setAudioBlocked] = useState(false);
 
@@ -95,11 +96,45 @@ export default function VoiceRoom({ channelId, channelName, serverId }: {
     const room = roomRef.current;
     if (!room || status !== "connected") return;
     setError("");
+    setMicPending(true);
+    let captured: MediaStreamTrack | undefined;
+    let phase: "capture" | "publish" = "publish";
     try {
-      await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled);
+      if (room.localParticipant.getTrackPublication(Track.Source.Microphone)) {
+        await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled);
+      } else {
+        phase = "capture";
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setError("Браузер не предоставляет доступ к микрофону на этой странице. Откройте приложение через HTTPS или localhost.");
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        captured = stream.getAudioTracks()[0];
+        if (!captured) {
+          setError("Браузер не вернул аудиодорожку. Проверьте устройство ввода.");
+          return;
+        }
+        if (roomRef.current !== room) return;
+        phase = "publish";
+        await room.localParticipant.publishTrack(captured, { source: Track.Source.Microphone });
+        captured = undefined;
+      }
       if (roomRef.current === room) setMicEnabled(room.localParticipant.isMicrophoneEnabled);
-    } catch {
-      if (roomRef.current === room) setError("Не удалось включить микрофон. Проверьте разрешения браузера.");
+    } catch (cause) {
+      if (roomRef.current !== room) return;
+      const name = cause instanceof Error ? cause.name : "";
+      if (phase === "publish") {
+        setError("Не удалось передать звук в комнату. Переподключитесь к голосовому каналу.");
+      } else if (name === "NotAllowedError" || name === "SecurityError") {
+        setError("Браузер отказал в доступе к микрофону. Проверьте доступ для localhost и разрешения macOS.");
+      } else if (name === "NotFoundError") {
+        setError("Микрофон не найден. Проверьте устройство ввода в настройках звука.");
+      } else {
+        setError("Браузер не смог открыть микрофон. Проверьте устройство ввода и закройте другие приложения, использующие его.");
+      }
+    } finally {
+      captured?.stop();
+      setMicPending(false);
     }
   }
 
@@ -129,9 +164,9 @@ export default function VoiceRoom({ channelId, channelName, serverId }: {
         )}
         <div className="mt-5 flex flex-wrap gap-2">
           {connected ? <>
-            {canSpeak && <button className="flex items-center gap-2 rounded-lg bg-brand-blue-light px-4 py-2 text-brand-blue" disabled={status !== "connected"} onClick={toggleMicrophone}>
+            {canSpeak && <button className="flex items-center gap-2 rounded-lg bg-brand-blue-light px-4 py-2 text-brand-blue" disabled={status !== "connected" || micPending} onClick={toggleMicrophone}>
               {micEnabled ? <MicOff size={16} /> : <Mic size={16} />}
-              {micEnabled ? "Выключить микрофон" : "Включить микрофон"}
+              {micPending ? "Настройка микрофона…" : micEnabled ? "Выключить микрофон" : "Включить микрофон"}
             </button>}
             <button className="flex items-center gap-2 rounded-lg bg-red-50 px-4 py-2 text-red-700" onClick={() => void roomRef.current?.disconnect()}>
               <PhoneOff size={16} /> Покинуть канал
