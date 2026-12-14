@@ -41,9 +41,10 @@ export default function VoiceRoom({ channelId, channelName, serverId }: {
     setStatus("connecting");
     const updateParticipants = () => {
       if (roomRef.current !== room) return;
-      setParticipants([room.localParticipant.identity, ...room.remoteParticipants.keys()]);
+      setParticipants([room.localParticipant.identity, ...Array.from(room.remoteParticipants.values()).filter((participant) => participant.isActive).map((participant) => participant.identity)]);
     };
     room.on(RoomEvent.ParticipantConnected, updateParticipants);
+    room.on(RoomEvent.ParticipantActive, updateParticipants);
     room.on(RoomEvent.ParticipantDisconnected, updateParticipants);
     room.on(RoomEvent.Reconnecting, () => {
       if (roomRef.current === room) setStatus("reconnecting");
@@ -83,7 +84,11 @@ export default function VoiceRoom({ channelId, channelName, serverId }: {
       updateParticipants();
     } catch (cause: any) {
       if (roomRef.current !== room) return;
-      setError(cause?.response?.status === 403 ? "У вас нет права входа в этот канал." : "Не удалось подключиться к голосовому каналу.");
+      setError(cause?.response?.status === 403
+        ? "У вас нет права входа в этот канал."
+        : cause?.response
+          ? "Сервис голосовых каналов недоступен."
+          : "Не удалось установить голосовое соединение. Попробуйте подключиться ещё раз.");
       await room.disconnect();
       if (roomRef.current === room) {
         roomRef.current = null;
