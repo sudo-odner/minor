@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/sudo-odner/minor-shared/pkg/authz"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -38,12 +39,11 @@ func (repo *Repository) CreateServerWithDefaultSetup(
 		return nil, fmt.Errorf("%s: insert server failed: %w", op, err)
 	}
 
-	// TODO: Поменять маску прав на чтение/запись
 	queryRole := `
 		INSERT INTO roles (id, server_id, name, permissions, position, created_at)
 		VALUES ($1, $1, $2, $3, $4, CURRENT_TIMESTAMP);
 	`
-	_, err = tx.Exec(ctx, queryRole, serverID, "@everyone", 0, 0)
+	_, err = tx.Exec(ctx, queryRole, serverID, "@everyone", uint64(authz.PermViewChannel|authz.PermSendMessages|authz.PermVoiceConnect|authz.PermVoiceSpeak), 0)
 	if err != nil {
 		return nil, fmt.Errorf("%s: insert default role failed: %w", op, err)
 	}

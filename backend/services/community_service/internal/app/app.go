@@ -7,13 +7,13 @@ import (
 	grpcServ "github.com/sudo-odner/minor/backend/services/community_service/internal/app/grpc"
 	httpServ "github.com/sudo-odner/minor/backend/services/community_service/internal/app/http"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/broker/nats"
+	presenceClient "github.com/sudo-odner/minor/backend/services/community_service/internal/client/grpc/presence"
+	userClient "github.com/sudo-odner/minor/backend/services/community_service/internal/client/grpc/user"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/config"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/repository/postgres"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/server/grpc"
 	httpRouter "github.com/sudo-odner/minor/backend/services/community_service/internal/server/http"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/server/http/handler"
-	presenceClient "github.com/sudo-odner/minor/backend/services/community_service/internal/client/grpc/presence"
-	userClient "github.com/sudo-odner/minor/backend/services/community_service/internal/client/grpc/user"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/service/channel"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/service/members"
 	"github.com/sudo-odner/minor/backend/services/community_service/internal/service/permissions"
@@ -76,10 +76,11 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 
 	// 5. Init HTTP router and server
 	router := httpRouter.NewRouter(log, httpRouter.Handlers{
-		Server:  *serverHandler,
-		Channel: *channelHandler,
-		Member:  *memberHandler,
-		Role:    *roleHandler,
+		Server:      *serverHandler,
+		Channel:     *channelHandler,
+		Member:      *memberHandler,
+		Role:        *roleHandler,
+		VoiceAccess: permService.VoiceAccess,
 	})
 	httpServer := httpServ.New(&cfg.ServerHTTP, log, router)
 

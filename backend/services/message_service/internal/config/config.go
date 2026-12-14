@@ -37,7 +37,7 @@ type Cassandra struct {
 
 type Redis struct {
 	// REQUIRED
-	URL string `env:"REDIS_URL" env-required:"true"`
+	URL string `env:"REDIS_URL"`
 	// OPTIONAL
 	PoolSize     int           `env:"REDIS_POOL_SIZE" env-default:"10"`
 	MinIdleConns int           `env:"REDIS_MIN_IDLE_CONNS" env-default:"3"`
@@ -61,7 +61,7 @@ type GRPC struct {
 
 type GRPCClient struct {
 	TargetCommunity string `env:"GRPC_CLIENT_COMMUNITY_TARGET" env-required:"true"`
-	TargetDM        string `env:"GRPC_CLIENT_DM_TARGET" env-required:"true"`
+	TargetDM        string `env:"GRPC_CLIENT_DM_TARGET"`
 }
 
 func MustLoad() *Config {

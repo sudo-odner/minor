@@ -25,6 +25,10 @@ type mockRepo struct {
 	overridesErr     error
 }
 
+func (m *mockRepo) GetServerMember(_ context.Context, _, _ uuid.UUID) (*models.Member, error) {
+	return &models.Member{}, nil
+}
+
 func (m *mockRepo) GetServer(ctx context.Context, id uuid.UUID) (*models.Server, error) {
 	return m.server, m.serverErr
 }
@@ -78,9 +82,9 @@ func TestFetchPermissions_CombineRolesAndApplyOverrides(t *testing.T) {
 	role2 := models.Role{ID: uuid.New(), Permission: authz.Permission(0x02)} // e.g. SendMessages
 
 	repo := &mockRepo{
-		channel: &models.Channel{ID: channelID, ServerID: serverID},
-		server:  &models.Server{ID: serverID, OwnerID: uuid.New()}, // Different owner
-		role:    &models.Role{ID: serverID, Permission: authz.Permission(0x00)}, // everyone role
+		channel:     &models.Channel{ID: channelID, ServerID: serverID},
+		server:      &models.Server{ID: serverID, OwnerID: uuid.New()},              // Different owner
+		role:        &models.Role{ID: serverID, Permission: authz.Permission(0x00)}, // everyone role
 		memberRoles: []models.Role{role1, role2},
 		channelOverrides: []models.ChannelPermissionOverride{
 			{

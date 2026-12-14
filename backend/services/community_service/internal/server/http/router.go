@@ -1,6 +1,11 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/sudo-odner/minor/backend/services/community_service/internal/models"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -11,10 +16,11 @@ import (
 )
 
 type Handlers struct {
-	Server  handler.ServerHandler
-	Channel handler.ChannelHandler
-	Member  handler.MemberHandler
-	Role    handler.RoleHandler
+	Server      handler.ServerHandler
+	Channel     handler.ChannelHandler
+	Member      handler.MemberHandler
+	Role        handler.RoleHandler
+	VoiceAccess func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
 }
 
 func NewRouter(log *zap.Logger, handlers Handlers) http.Handler {
@@ -25,6 +31,30 @@ func NewRouter(log *zap.Logger, handlers Handlers) http.Handler {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
+	if handlers.VoiceAccess != nil {
+		r.Get("/internal/voice/{channel_id}", func(w http.ResponseWriter, r *http.Request) {
+			userID, userErr := uuid.Parse(r.Header.Get("X-User-ID"))
+			channelID, channelErr := uuid.Parse(chi.URLParam(r, "channel_id"))
+			if userErr != nil || channelErr != nil {
+				http.Error(w, "invalid identifier", http.StatusBadRequest)
+				return
+			}
+			canSpeak, err := handlers.VoiceAccess(r.Context(), userID, channelID)
+			switch {
+			case errors.Is(err, models.ErrNotFound):
+				http.NotFound(w, r)
+			case errors.Is(err, models.ErrPermissionDenied):
+				http.Error(w, "voice access denied", http.StatusForbidden)
+			case err != nil:
+				log.Error("voice access check failed", zap.Error(err))
+				http.Error(w, "voice access check failed", http.StatusServiceUnavailable)
+			default:
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]bool{"can_speak": canSpeak})
+			}
+		})
+	}
+
 	// API Routes
 	r.Route("/api/v1", func(r chi.Router) {
 		// Server endpoints
@@ -32,7 +62,7 @@ func NewRouter(log *zap.Logger, handlers Handlers) http.Handler {
 			r.Get("/@me", handlers.Server.GetUserServers())
 
 			r.Post("/", handlers.Server.CreateServer())
-			
+
 			r.Route("/{server_id}", func(r chi.Router) {
 				r.Get("/", handlers.Server.GetServer())
 				r.Patch("/", handlers.Server.UpdateServer())

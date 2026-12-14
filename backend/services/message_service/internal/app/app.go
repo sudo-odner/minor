@@ -10,15 +10,11 @@ import (
 	"github.com/gocql/gocql"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"github.com/redis/go-redis/v9"
 	communityv1 "github.com/sudo-odner/minor-shared/pkg/pb/community/v1"
-	dmv1 "github.com/sudo-odner/minor-shared/pkg/pb/dm/v1"
 	"github.com/sudo-odner/minor/backend/services/message_service/internal/config"
 	cassandrarepo "github.com/sudo-odner/minor/backend/services/message_service/internal/repository/cassandra"
-	redisrepo "github.com/sudo-odner/minor/backend/services/message_service/internal/repository/redis"
 	messagesrv "github.com/sudo-odner/minor/backend/services/message_service/internal/service/messages"
 	communityclient "github.com/sudo-odner/minor/backend/services/message_service/internal/transport/grpc/client/community"
-	dbclient "github.com/sudo-odner/minor/backend/services/message_service/internal/transport/grpc/client/dm"
 	messagehandler "github.com/sudo-odner/minor/backend/services/message_service/internal/transport/http/handler/messages"
 	natstransport "github.com/sudo-odner/minor/backend/services/message_service/internal/transport/nats"
 
@@ -32,11 +28,9 @@ type App struct {
 
 	httpServer *http.Server
 
-	grpcDM        *grpc.ClientConn
 	grpcCommunity *grpc.ClientConn
 
 	nats      *nats.Conn
-	redis     *redis.Client
 	cassandra *gocql.Session
 }
 
@@ -64,13 +58,7 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 	}
 	a.grpcCommunity = grpcCommunityConn
 
-	// DM gRPC client
-	grpcDMConn, err := grpc.NewClient(cfg.GRPC.Client.TargetDM, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		return nil, fmt.Errorf("%s: falied connect (gRPC) to dm service: %w", op, err)
-	}
-	a.grpcDM = grpcDMConn
-	grpcCommunity, grpcDM := communityclient.New(communityv1.NewCommunityServiceClient(grpcCommunityConn)), dbclient.New(dmv1.NewDMServiceClient(grpcDMConn))
+	grpcCommunity := communityclient.New(communityv1.NewCommunityServiceClient(grpcCommunityConn))
 
 	// Init NATS
 	nc, err := nats.Connect(
@@ -91,20 +79,6 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 
 	a.nats = nc
 	_, producer := natstransport.NewConsumer(nc, js), natstransport.NewProducer(nc, js)
-
-	// Init Redis
-	opts, err := redis.ParseURL(cfg.Redis.URL)
-	if err != nil {
-		return nil, fmt.Errorf("%s: failed to parse redis url: %w", op, err)
-	}
-	opts.PoolSize = cfg.Redis.PoolSize         // Максимальное колличество соединений на сервис
-	opts.MinIdleConns = cfg.Redis.MinIdleConns // Минимальное значения откртых соединений (горячий старт)
-	opts.DialTimeout = cfg.Redis.DialTimeout
-	opts.ReadTimeout = cfg.Redis.ReadTimeout
-	opts.WriteTimeout = cfg.Redis.WriteTimeout
-
-	a.redis = redis.NewClient(opts)
-	cache := redisrepo.New(a.redis)
 
 	// Init Cassandra
 	cluster := gocql.NewCluster(cfg.Cassandra.Host)
@@ -133,7 +107,7 @@ func New(cfg *config.Config, log *zap.Logger) (*App, error) {
 	repo := cassandrarepo.New(session)
 
 	// Init service, handler & router
-	service := messagesrv.New(log, repo, producer, cache, grpcCommunity, grpcDM)
+	service := messagesrv.New(log, repo, producer, grpcCommunity)
 	messageHandler := messagehandler.New(log, service)
 
 	router := chi.NewRouter()
@@ -192,22 +166,9 @@ func (a *App) Stop(ctx context.Context) error {
 			log.Warn("failed to close community gRPC client", zap.Error(err))
 		}
 	}
-	if a.grpcDM != nil {
-		if err := a.grpcDM.Close(); err != nil {
-			log.Warn("failed to close user gRPC client", zap.Error(err))
-		}
-	}
-
 	// Close nats
 	if a.nats != nil {
 		a.nats.Close()
-	}
-
-	// Close redis
-	if a.redis != nil {
-		if err := a.redis.Close(); err != nil {
-			log.Warn("failed to stop cache", zap.Error(err))
-		}
 	}
 
 	// Close cassandra

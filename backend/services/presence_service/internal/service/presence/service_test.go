@@ -2,6 +2,7 @@ package presence_test
 
 import (
 	"context"
+	"github.com/google/uuid"
 	"testing"
 
 	"github.com/sudo-odner/minor/backend/services/presence_service/internal/models"
@@ -16,6 +17,11 @@ type mockCache struct {
 
 func (m *mockCache) SetStatus(ctx context.Context, userID string, status models.UserStatus, customStatus string, lastActiveAt int64) error {
 	return m.setStatusFn(ctx, userID, status, customStatus, lastActiveAt)
+}
+
+func (m *mockCache) GetUserStatus(ctx context.Context, userID uuid.UUID) (*models.Presence, error) {
+	statuses, err := m.GetUserStatuses(ctx, []string{userID.String()})
+	return statuses[userID.String()], err
 }
 
 func (m *mockCache) GetUserStatuses(ctx context.Context, userIDs []string) (map[string]*models.Presence, error) {

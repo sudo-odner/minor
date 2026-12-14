@@ -2,6 +2,7 @@ package permissions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 )
 
 type Repository interface {
+	GetServerMember(ctx context.Context, serverID, userID uuid.UUID) (*models.Member, error)
 	GetServer(ctx context.Context, serverID uuid.UUID) (*models.Server, error)
 	GetChannel(ctx context.Context, channelID uuid.UUID) (*models.Channel, error)
 	GetRole(ctx context.Context, roleID uuid.UUID) (*models.Role, error)
@@ -41,6 +43,13 @@ func (s *Service) FetchServerPermissions(ctx context.Context, userID, serverID u
 	}
 	if server.OwnerID == userID {
 		return 0xFFFFFFFFFFFFFFFF, nil
+	}
+
+	if _, err := s.repo.GetServerMember(ctx, serverID, userID); err != nil {
+		if errors.Is(err, models.ErrNotFound) {
+			return 0, models.ErrPermissionDenied
+		}
+		return 0, fmt.Errorf("%s: check membership: %w", op, err)
 	}
 
 	// 2. Загружаем роль @everyone (ее ID равен ID сервера)
@@ -76,6 +85,30 @@ func (s *Service) FetchPermissions(ctx context.Context, userID, channelID uuid.U
 	if err != nil {
 		return 0, fmt.Errorf("%s: falied to get channel: %w", op, err)
 	}
+	return s.fetchChannelPermissions(ctx, userID, channel)
+}
+
+func (s *Service) VoiceAccess(ctx context.Context, userID, channelID uuid.UUID) (bool, error) {
+	channel, err := s.repo.GetChannel(ctx, channelID)
+	if err != nil {
+		return false, err
+	}
+	if channel.Type != models.ChannelTypeVoice {
+		return false, models.ErrNotFound
+	}
+	mask, err := s.fetchChannelPermissions(ctx, userID, channel)
+	if err != nil {
+		return false, err
+	}
+	if !authz.Has(mask, authz.PermViewChannel) || !authz.Has(mask, authz.PermVoiceConnect) {
+		return false, models.ErrPermissionDenied
+	}
+	return authz.Has(mask, authz.PermVoiceSpeak), nil
+}
+
+func (s *Service) fetchChannelPermissions(ctx context.Context, userID uuid.UUID, channel *models.Channel) (authz.Permission, error) {
+	const op = "service.permissions.fetchChannelPermissions"
+	channelID := channel.ID
 	serverID := channel.ServerID
 
 	// 2. Получаем глобальные права пользователя

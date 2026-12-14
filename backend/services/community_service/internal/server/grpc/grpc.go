@@ -2,10 +2,12 @@ package grpc
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/sudo-odner/minor-shared/pkg/authz"
 	communityv1 "github.com/sudo-odner/minor-shared/pkg/pb/community/v1"
+	"github.com/sudo-odner/minor/backend/services/community_service/internal/models"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -46,6 +48,12 @@ func (s *ServerAPI) FetchPermission(
 
 	permissions, err := s.permService.FetchPermissions(ctx, userID, channelID)
 	if err != nil {
+		switch {
+		case errors.Is(err, models.ErrNotFound):
+			return nil, status.Error(codes.NotFound, "channel not found")
+		case errors.Is(err, models.ErrPermissionDenied):
+			return nil, status.Error(codes.PermissionDenied, "channel access denied")
+		}
 		s.log.Error("failed to fetch permissions", zap.String("op", op), zap.Error(err))
 		return nil, status.Error(codes.Internal, "failed to fetch permissions")
 	}
