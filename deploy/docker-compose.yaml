@@ -143,6 +143,7 @@ services:
         container_name: message-service-migrator
         environment:
             - CASSANDRA_HOSTS=cassandra-db
+            - CASSANDRA_KEYSPACE=${CASSANDRA_KEYSPACE:-chat}
         networks:
             - minor-network
         depends_on:
@@ -334,7 +335,7 @@ services:
             - ENV=local
             - HTTP_SERVER_ADDRESS=:8083
             - CASSANDRA_HOST=cassandra-db
-            - CASSANDRA_KEYSPACE=chat
+            - CASSANDRA_KEYSPACE=${CASSANDRA_KEYSPACE:-chat}
             - REDIS_URL=redis://redis-cache:6379
             - NATS_URL=nats://nats:4222
             - GRPC_CLIENT_COMMUNITY_TARGET=community-service:50051
