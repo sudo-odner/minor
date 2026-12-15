@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/minio/minio-go/v7"
 	"io"
 	"log"
 	"mime"
@@ -24,6 +26,7 @@ var (
 
 type storage struct {
 	root         string
+	objects      *objectStorage
 	communityURL string
 	client       *http.Client
 }
@@ -44,7 +47,13 @@ func main() {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		log.Fatal(err)
 	}
-	s := storage{root: root, communityURL: os.Getenv("COMMUNITY_URL"), client: &http.Client{Timeout: 3 * time.Second}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	objects, err := openObjectStorage(ctx)
+	cancel()
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := storage{root: root, objects: objects, communityURL: os.Getenv("COMMUNITY_URL"), client: &http.Client{Timeout: 3 * time.Second}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/uploads/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -68,12 +77,12 @@ func (s storage) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	channel := r.PathValue("channel")
-	directory := filepath.Join(s.root, userID)
+	prefix := userID
 	if channel != "" {
 		if !s.channelAccess(w, r, channel, userID, "attach") {
 			return
 		}
-		directory = filepath.Join(s.root, "channels", channel)
+		prefix = "channels/" + channel
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxFileSize+(64<<10))
 	reader, err := r.MultipartReader()
@@ -89,12 +98,18 @@ func (s storage) upload(w http.ResponseWriter, r *http.Request) {
 	var identifier [16]byte
 	rand.Read(identifier[:])
 	id := hex.EncodeToString(identifier[:])
-	userDir := directory
-	if err := os.MkdirAll(userDir, 0700); err != nil {
+	key := prefix + "/" + id
+	userDir := filepath.Join(s.root, prefix)
+	stagingRoot := ""
+	if s.objects == nil {
+		stagingRoot = userDir
+		err = os.MkdirAll(userDir, 0700)
+	}
+	if err != nil {
 		http.Error(w, "storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	staging, err := os.MkdirTemp(userDir, ".upload-")
+	staging, err := os.MkdirTemp(stagingRoot, ".upload-")
 	if err != nil {
 		http.Error(w, "storage unavailable", http.StatusInternalServerError)
 		return
@@ -116,22 +131,20 @@ func (s storage) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "file could not be stored", http.StatusInternalServerError)
 		return
 	}
-	info := metadata{ID: id, Name: part.FileName(), Size: size, URL: "/api/v1/uploads/" + id}
+	info := fileMetadata(key, part.FileName(), size)
 	if channel != "" {
 		info.Owner = userID
-		info.URL = "/api/v1/uploads/channels/" + channel + "/" + id
 	}
 	data, err := json.Marshal(info)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(staging, "metadata.json"), data, 0600)
-	}
-	if err == nil {
-		err = os.Rename(staging, filepath.Join(userDir, id))
+		err = s.save(r.Context(), staging, userDir, key, data, info)
 	}
 	if err != nil {
+		log.Printf("store attachment: %v", err)
 		http.Error(w, "file could not be stored", http.StatusInternalServerError)
 		return
 	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Location", info.URL)
 	w.WriteHeader(http.StatusCreated)
@@ -150,28 +163,36 @@ func (s storage) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	channel := r.PathValue("channel")
-	dir := filepath.Join(s.root, userID, id)
+	key := userID + "/" + id
 	if channel != "" {
 		if !s.channelAccess(w, r, channel, userID, "read") {
 			return
 		}
-		dir = filepath.Join(s.root, "channels", channel, id)
+		key = "channels/" + channel + "/" + id
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		http.NotFound(w, r)
+	info, remote, err := s.find(r.Context(), key)
+	if !writeStorageError(w, r, err) {
 		return
 	}
-	var info metadata
-	if err != nil || json.Unmarshal(data, &info) != nil {
-		http.Error(w, "storage unavailable", http.StatusInternalServerError)
+	if remote {
+		file, err := s.objects.client.GetObject(r.Context(), s.objects.bucket, key, minio.GetObjectOptions{})
+		if !writeStorageError(w, r, err) {
+			return
+		}
+		defer file.Close()
+		setDownloadHeaders(w, info.Name)
+		http.ServeContent(w, r, info.Name, time.Time{}, file)
 		return
 	}
+	setDownloadHeaders(w, info.Name)
+	http.ServeFile(w, r, filepath.Join(s.root, key, "data"))
+}
+
+func setDownloadHeaders(w http.ResponseWriter, name string) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name}))
-	http.ServeFile(w, r, filepath.Join(dir, "data"))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 }
 
 func (s storage) channelAccess(w http.ResponseWriter, r *http.Request, channel, userID, action string) bool {
@@ -208,14 +229,8 @@ func (s storage) attachmentMetadata(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(s.root, "channels", channel, id, "metadata.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		http.NotFound(w, r)
-		return
-	}
-	var info metadata
-	if err != nil || json.Unmarshal(data, &info) != nil {
-		http.Error(w, "storage unavailable", http.StatusInternalServerError)
+	info, _, err := s.find(r.Context(), "channels/"+channel+"/"+id)
+	if !writeStorageError(w, r, err) {
 		return
 	}
 	if info.Owner != r.Header.Get("X-User-ID") {
@@ -225,4 +240,47 @@ func (s storage) attachmentMetadata(w http.ResponseWriter, r *http.Request) {
 	info.Owner = ""
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(info)
+}
+
+func (s storage) save(ctx context.Context, staging, userDir, key string, data []byte, info metadata) error {
+	if s.objects != nil {
+		file, err := os.Open(filepath.Join(staging, "data"))
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return s.objects.put(ctx, key, file, info)
+	}
+	if err := os.WriteFile(filepath.Join(staging, "metadata.json"), data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(staging, filepath.Join(userDir, info.ID))
+}
+
+func (s storage) find(ctx context.Context, key string) (metadata, bool, error) {
+	if s.objects != nil {
+		info, err := s.objects.stat(ctx, key)
+		if !errors.Is(err, os.ErrNotExist) {
+			return info, true, err
+		}
+	}
+	var info metadata
+	data, err := os.ReadFile(filepath.Join(s.root, key, "metadata.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &info)
+	}
+	return info, false, err
+}
+
+func writeStorageError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, os.ErrNotExist):
+		http.NotFound(w, r)
+	default:
+		log.Printf("read attachment: %v", err)
+		http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+	}
+	return false
 }

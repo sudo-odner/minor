@@ -488,16 +488,42 @@ services:
         networks:
             - minor-network
 
+    minio:
+        image: ${MINIO_IMAGE:-dappros/minio@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0}
+        command: ["server", "/data"]
+        environment:
+            MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minor-storage}
+            MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minor-local-storage-demo}
+            MINIO_BROWSER: "off"
+        volumes:
+            - minio-data:/data
+        networks:
+            - storage-network
+        healthcheck:
+            test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/ready"]
+            interval: 3s
+            timeout: 3s
+            retries: 20
+
     upload_service:
         build: ../backend/services/upload_service
         environment:
             COMMUNITY_URL: http://community-service:8082
+            S3_ENDPOINT: http://minio:9000
+            S3_BUCKET: minor-uploads
+            S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minor-storage}
+            S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minor-local-storage-demo}
         volumes:
-            - upload-data:/uploads
+            - upload-data:/uploads:ro
         networks:
             - minor-network
+            - storage-network
+        depends_on:
+            minio:
+                condition: service_healthy
         labels:
             - "traefik.enable=true"
+            - "traefik.docker.network=${COMPOSE_PROJECT_NAME:-deploy}_minor-network"
             - "traefik.http.routers.upload.rule=PathPrefix(`/api/v1/uploads`)"
             - "traefik.http.routers.upload.entrypoints=web"
             - "traefik.http.routers.upload.middlewares=auth-verify"
@@ -542,8 +568,11 @@ services:
 
 volumes:
     upload-data:
+    minio-data:
 
 # NETWORKS
 networks:
+    storage-network:
+        internal: true
     minor-network:
         driver: bridge
